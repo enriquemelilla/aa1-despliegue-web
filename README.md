@@ -247,6 +247,215 @@ descargaré posteriormente el código de la aplicación.
 
 ![Comprobaciones del servidor](evidencias/fase1/F1_01_comprobaciones_servidor.jpg)
 
+### 1.6. Instalación del software
+
+Una vez conectado a la instancia mediante SSH, he comenzado
+actualizando los paquetes de Ubuntu e instalando las herramientas
+necesarias para realizar el despliegue.
+
+```bash
+sudo apt update
+sudo apt upgrade -y
+sudo apt install -y git curl wget gnupg ca-certificates
+```
+
+#### 1.6.1. Instalación de Node.js y npm
+
+Antes de instalar Node.js he revisado el fichero `package.json`
+del backend de la aplicación para comprobar las dependencias
+que utiliza.
+
+Como la aplicación utiliza Mongoose 9, que requiere una versión
+de Node.js igual o superior a la 20.19.0, he decidido instalar
+Node.js 24 LTS utilizando el repositorio de NodeSource.
+
+En primer lugar, he creado el directorio donde se almacenará
+la clave pública del repositorio y he descargado dicha clave.
+
+```bash
+sudo mkdir -p /etc/apt/keyrings
+
+curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+| sudo gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg
+```
+
+A continuación, he añadido el repositorio de NodeSource para
+la versión 24 de Node.js.
+
+```bash
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" \
+| sudo tee /etc/apt/sources.list.d/nodesource.list
+```
+
+He actualizado nuevamente los repositorios e instalado Node.js.
+
+```bash
+sudo apt update
+sudo apt install -y nodejs
+```
+
+Para comprobar la instalación he utilizado los siguientes
+comandos:
+
+```bash
+node -v
+npm -v
+which node
+```
+
+Con este método de instalación npm ya viene incluido, por lo
+que no ha sido necesario instalarlo por separado.
+
+#### 1.6.2. Instalación de MongoDB
+
+Para la base de datos he instalado MongoDB Community 8.0
+siguiendo las instrucciones de su documentación oficial.
+
+Primero he comprobado el nombre de la distribución de Ubuntu
+instalada en la instancia.
+
+```bash
+lsb_release -cs
+```
+
+En mi caso el resultado es `noble`, correspondiente a
+Ubuntu 24.04 LTS.
+
+He importado la clave pública de MongoDB y añadido el
+repositorio correspondiente a esta distribución.
+
+```bash
+curl -fsSL https://pgp.mongodb.com/server-8.0.asc \
+| sudo gpg --dearmor -o /usr/share/keyrings/mongodb-server-8.0.gpg
+```
+
+```bash
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg] https://repo.mongodb.org/apt/ubuntu noble/mongodb-org/8.0 multiverse" \
+| sudo tee /etc/apt/sources.list.d/mongodb-org-8.0.list
+```
+
+Una vez añadido el repositorio, he instalado MongoDB.
+
+```bash
+sudo apt update
+sudo apt install -y mongodb-org
+```
+
+Para iniciar el servicio y configurar su arranque automático
+he utilizado el siguiente comando:
+
+```bash
+sudo systemctl enable --now mongod
+```
+
+Posteriormente he comprobado el estado del servicio y las
+versiones instaladas del servidor y del cliente de MongoDB.
+
+```bash
+sudo systemctl status mongod --no-pager
+mongod --version
+mongosh --version
+```
+
+También he realizado una prueba de conexión a la base de datos
+mediante el cliente `mongosh`.
+
+```bash
+mongosh --quiet --eval 'db.runCommand({ping:1})'
+```
+
+Obteniendo como respuesta:
+
+```text
+{ ok: 1 }
+```
+
+Por último, he comprobado la dirección y el puerto en los que
+está escuchando MongoDB.
+
+```bash
+sudo ss -lntp | grep 27017
+```
+
+MongoDB escucha en `127.0.0.1:27017`, por lo que solamente
+acepta conexiones locales. Como el backend estará instalado
+en la misma instancia, no necesito habilitar el acceso a la
+base de datos desde el exterior.
+
+#### 1.6.3. Instalación de Nginx
+
+Para el servidor web he utilizado Nginx, que posteriormente
+configuraré para servir los archivos del frontend y actuar
+como proxy inverso hacia el backend.
+
+La instalación la he realizado directamente desde los
+repositorios de Ubuntu.
+
+```bash
+sudo apt install -y nginx
+```
+
+Al igual que con MongoDB, he configurado el servicio para
+que se inicie automáticamente al arrancar la instancia.
+
+```bash
+sudo systemctl enable --now nginx
+```
+
+He comprobado el estado del servicio, la versión instalada
+y la sintaxis de su configuración.
+
+```bash
+sudo systemctl status nginx --no-pager
+nginx -v
+sudo nginx -t
+```
+
+Para comprobar que el servidor web responde correctamente
+he realizado una petición HTTP desde la propia instancia.
+
+```bash
+curl -I http://localhost
+```
+
+También he accedido desde el navegador utilizando la IP
+elástica de la instancia, comprobando que se muestra la
+página de bienvenida predeterminada de Nginx.
+
+#### 1.6.4. Comprobación del software instalado
+
+Una vez finalizadas las instalaciones, he realizado una
+comprobación conjunta de las versiones instaladas, el estado
+de los servicios y los puertos utilizados.
+
+```bash
+lsb_release -ds
+git --version
+node -v
+npm -v
+mongod --version | head -1
+mongosh --version
+nginx -v
+systemctl is-active mongod
+systemctl is-enabled mongod
+systemctl is-active nginx
+systemctl is-enabled nginx
+mongosh --quiet --eval 'db.runCommand({ping:1})'
+sudo ss -lntp | grep -E ':(80|27017)\b'
+```
+
+Con `is-active` he comprobado que los servicios se encuentran
+en ejecución y con `is-enabled` que están configurados para
+iniciarse automáticamente cuando arranque el servidor.
+
+Esta última comprobación es importante porque al finalizar
+la sesión de AWS Academy las instancias se detienen y necesito
+que los servicios vuelvan a funcionar cuando inicie una
+nueva sesión del laboratorio.
+
+**Comprobación del software instalado y estado de los servicios**
+
+![Software instalado](evidencias/fase1/F1_02_software_instalado.jpg)
 ## Fase 2. Despliegue con Docker Compose
 
 Pendiente de realizar.
