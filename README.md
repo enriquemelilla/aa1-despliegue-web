@@ -456,6 +456,328 @@ nueva sesión del laboratorio.
 **Comprobación del software instalado y estado de los servicios**
 
 ![Software instalado](evidencias/fase1/F1_02_software_instalado.jpg)
+
+### 1.7. Descarga y análisis de la aplicación MERN-Todo
+
+Una vez instalado el software necesario, he creado un
+directorio dentro de `/opt` para almacenar el código de
+la aplicación.
+
+```bash
+cd /opt
+sudo mkdir -p /opt/mern-todo
+sudo chown ubuntu:ubuntu /opt/mern-todo
+cd /opt/mern-todo
+```
+
+He cambiado el propietario del directorio al usuario ubuntu
+para poder descargar el código e instalar las dependencias
+sin necesidad de utilizar permisos de administrador.
+
+Como el repositorio del profesor contiene 20 aplicaciones
+y solamente necesito una de ellas, he utilizado la opción
+Sparse Checkout de Git para descargar únicamente el contenido
+de la aplicación seleccionada y los archivos de la raíz
+del repositorio.
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/santos-pardos/MERN-Stack-Guide.git .
+```
+
+```bash
+git sparse-checkout set 10-MERN-Todo
+```
+
+He comprobado el contenido descargado y la versión del
+repositorio utilizada.
+
+```bash
+ls -la
+ls -la 10-MERN-Todo/
+git log -1 --oneline
+```
+
+El commit del repositorio original utilizado para este
+despliegue es `bdb83d3`.
+
+[Consultar versión del código original](https://github.com/santos-pardos/MERN-Stack-Guide/tree/bdb83d3/10-MERN-Todo)
+
+Antes de comenzar la configuración he revisado las
+instrucciones del README y los principales archivos de
+la aplicación.
+
+```bash
+cd /opt/mern-todo/10-MERN-Todo
+cat README.md
+
+cd backend
+cat package.json
+cat index.js
+
+cd ../frontend
+cat package.json
+head -30 src/App.jsx
+```
+
+La aplicación está dividida en dos directorios:
+
+- `backend`, donde se encuentra el servidor Node.js,
+  las rutas de la API y el modelo de datos de MongoDB.
+- `frontend`, donde se encuentra la interfaz desarrollada
+  con React y la configuración de Vite.
+
+Al revisar el código he comprobado que el backend utiliza
+el puerto 5000 y que la base de datos se llama `mern_todo`.
+
+También he observado que el frontend está configurado
+inicialmente para realizar las peticiones a
+`http://localhost:5000/api/todos`.
+
+Esta configuración funciona cuando se ejecuta la aplicación
+en local, pero al acceder desde otro ordenador el navegador
+intentaría conectarse a su propio localhost. Por este motivo,
+más adelante modificaré esta dirección para realizar las
+peticiones a través de Nginx.
+
+### 1.8. Configuración del backend como servicio
+
+#### 1.8.1. Instalación de las dependencias
+
+He accedido al directorio del backend para instalar las
+dependencias necesarias.
+
+```bash
+cd /opt/mern-todo/10-MERN-Todo/backend
+ls -la
+npm ci --omit=dev
+```
+
+He utilizado `npm ci` porque el proyecto ya dispone de un
+fichero `package-lock.json`. De esta forma se instalan las
+versiones de las dependencias registradas en dicho fichero.
+
+Con la opción `--omit=dev` se excluyen las dependencias
+destinadas exclusivamente al desarrollo.
+
+Para comprobar las dependencias instaladas he ejecutado:
+
+```bash
+npm list --depth=0
+```
+
+| Dependencia | Versión | Función |
+|---|---|---|
+| cors | 2.8.6 | Gestión de peticiones entre distintos orígenes |
+| dotenv | 17.4.2 | Carga de variables de entorno |
+| express | 5.2.1 | Gestión de las peticiones HTTP |
+| mongoose | 9.9.1 | Conexión y operaciones con MongoDB |
+
+#### 1.8.2. Configuración de las variables de entorno
+
+Uno de los requisitos de la actividad es mantener la
+configuración del backend fuera del código de la aplicación.
+
+Para ello he creado un directorio dentro de `/etc` y un
+fichero denominado `backend.env`.
+
+```bash
+sudo mkdir -p /etc/mern-todo
+sudo nano /etc/mern-todo/backend.env
+```
+
+El contenido del fichero es el siguiente:
+
+```dotenv
+NODE_ENV=production
+PORT=5000
+HOST=127.0.0.1
+MONGO_URI=mongodb://127.0.0.1:27017/mern_todo
+```
+
+| Variable | Función |
+|---|---|
+| NODE_ENV | Establece el entorno de producción |
+| PORT | Puerto utilizado por el backend |
+| HOST | Dirección de escucha del backend |
+| MONGO_URI | Cadena de conexión a MongoDB |
+
+Al encontrarse MongoDB instalado en la misma instancia
+he utilizado la dirección 127.0.0.1 para establecer la
+conexión.
+
+Posteriormente he asignado el fichero al usuario root y
+he restringido sus permisos de lectura y escritura.
+
+```bash
+sudo chown root:root /etc/mern-todo/backend.env
+sudo chmod 600 /etc/mern-todo/backend.env
+sudo ls -l /etc/mern-todo/
+```
+
+De esta forma puedo modificar la configuración del servidor
+sin tener que editar el código de la aplicación.
+
+
+
+#### 1.8.3. Modificación del fichero index.js
+
+Al revisar el código original he observado que el backend
+permite configurar el puerto mediante una variable de
+entorno, pero no especifica la interfaz de red en la que
+debe escuchar.
+
+Antes de modificar el fichero he realizado una copia de
+seguridad.
+
+```bash
+cp index.js index.js.original
+nano index.js
+```
+
+El código original era el siguiente:
+
+```javascript
+app.listen(PORT, () => {
+    console.log(`Backend running on http://localhost:${PORT}`);
+});
+```
+
+Lo he sustituido por:
+
+```javascript
+const HOST = process.env.HOST || '127.0.0.1';
+
+app.listen(PORT, HOST, () => {
+    console.log(`Backend running on http://${HOST}:${PORT}`);
+});
+```
+
+Con este cambio puedo configurar la dirección de escucha
+mediante la variable HOST y limitar el acceso al backend
+a las conexiones locales.
+
+Aunque el grupo de seguridad de AWS ya impide el acceso
+externo al puerto 5000, he preferido restringir también
+la dirección de escucha desde la propia aplicación.
+
+Además, esta modificación me permitirá reutilizar el código
+en la fase de Docker cambiando el valor de la variable HOST.
+
+Para comprobar que no había errores de sintaxis y revisar
+los cambios realizados he utilizado los siguientes comandos:
+
+```bash
+node --check index.js
+git diff index.js
+```
+
+
+
+#### 1.8.4. Creación del servicio systemd
+
+Si inicio el backend directamente con `node index.js`,
+su ejecución queda vinculada a la sesión de terminal y
+tendría que iniciarlo nuevamente al reiniciar la instancia.
+
+Para solucionar esto he creado un servicio de systemd que
+se encargará de iniciar y gestionar el backend.
+
+```bash
+sudo nano /etc/systemd/system/mern-todo.service
+```
+
+El contenido del servicio es el siguiente:
+
+```ini
+[Unit]
+Description=Backend MERN Todo - AA1 Despliegue Web
+After=network.target mongod.service
+Wants=mongod.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/mern-todo/10-MERN-Todo/backend
+EnvironmentFile=/etc/mern-todo/backend.env
+ExecStart=/usr/bin/node index.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Las principales opciones que he configurado son:
+
+| Directiva | Finalidad |
+|---|---|
+| After | Establecer el orden de arranque respecto a MongoDB y la red |
+| Wants | Solicitar el inicio de MongoDB |
+| User y Group | Ejecutar la aplicación con el usuario ubuntu |
+| WorkingDirectory | Indicar el directorio del backend |
+| EnvironmentFile | Cargar las variables de entorno externas |
+| ExecStart | Ejecutar el servidor Node.js |
+| Restart | Reiniciar el proceso en caso de fallo |
+| RestartSec | Esperar cinco segundos antes de reiniciarlo |
+| NoNewPrivileges | Impedir que el proceso adquiera nuevos privilegios |
+| PrivateTmp | Utilizar un directorio temporal privado |
+| WantedBy | Asociar el servicio al arranque normal del sistema |
+
+
+
+#### 1.8.5. Activación y comprobación del servicio
+
+Una vez creado el fichero he comprobado su configuración
+y recargado las definiciones de systemd.
+
+```bash
+sudo systemd-analyze verify /etc/systemd/system/mern-todo.service
+sudo systemctl daemon-reload
+```
+
+Posteriormente he habilitado e iniciado el servicio.
+
+```bash
+sudo systemctl enable --now mern-todo
+```
+
+Para comprobar su funcionamiento y consultar los registros
+he utilizado los siguientes comandos:
+
+```bash
+sudo systemctl status mern-todo --no-pager
+systemctl is-enabled mern-todo
+systemctl is-active mern-todo
+sudo journalctl -u mern-todo -n 15 --no-pager
+```
+
+También he comprobado que el backend escucha únicamente
+en la dirección local y en el puerto configurado.
+
+```bash
+sudo ss -lntp | grep 5000
+```
+
+Por último, he realizado una petición directamente a la
+API para comprobar la comunicación entre Node.js y MongoDB.
+
+```bash
+curl -i http://127.0.0.1:5000/api/todos
+```
+
+La API devuelve una respuesta HTTP 200 y un array vacío
+`[]`, ya que todavía no he creado ninguna tarea.
+
+Con esta prueba he comprobado el funcionamiento del backend
+antes de configurar el frontend y el proxy inverso de Nginx.
+
+**Backend funcionando como servicio y comprobación de la API**
+
+![Backend como servicio](evidencias/fase1/F1_03_backend_servicio.jpg)
+
 ## Fase 2. Despliegue con Docker Compose
 
 Pendiente de realizar.
