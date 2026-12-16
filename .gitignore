@@ -1,0 +1,49 @@
+# Claves y credenciales de AWS
+*.pem
+*.ppk
+*.key
+.aws/
+credentials
+claves-aws/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Archivos con contraseñas y configuraciones privadas
+secrets/
+user-data-real.sh
+*.private.sh
+
+# Dependencias y compilaciones de Node.js y React
+node_modules/
+dist/
+build/
+.vite/
+
+# Datos y copias de seguridad
+mongo-data/
+postgres-data/
+odoo-data/
+*.sql
+*.dump
+*.backup
+
+# Certificados privados
+letsencrypt/
+*.pfx
+*.p12
+
+# Archivos de registro y temporales
+*.log
+*.tmp
+*.swp
+
+# Configuración local del editor
+.vscode/
+
+# Archivos del sistema operativo
+Thumbs.db
+desktop.ini
+.DS_Store
