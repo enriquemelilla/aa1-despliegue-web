@@ -1235,7 +1235,7 @@ Con estas pruebas he podido comprobar por separado el
 funcionamiento del servidor web, del backend y del proxy
 inverso.
 
-| Prueba | Resultado esperado |
+| Prueba | Resultado obtenido |
 |---|---|
 | Acceso al frontend | HTTP 200 OK |
 | Acceso directo al backend | HTTP 200 OK |
@@ -1281,15 +1281,19 @@ la base de datos.
 **Modificación de tareas (UPDATE)**
 
 Para comprobar la modificación de los datos he pulsado
-sobre el texto de varias tareas para marcarlas como
-completadas.
+sobre el texto de una tarea para marcarla como completada
+y posteriormente he vuelto a pulsar sobre ella para
+devolverla a su estado inicial.
 
-La aplicación muestra las tareas completadas con el texto
-tachado. Esta operación modifica el valor del campo
-`completed` del documento correspondiente en MongoDB.
+En las herramientas de desarrollador del navegador se
+pueden observar las dos peticiones PUT realizadas sobre
+el mismo identificador, ambas con respuesta HTTP 200.
 
-Para identificar la tarea que se debe modificar, la
-aplicación utiliza su identificador `_id`.
+Cada una de estas operaciones modifica el valor del campo
+booleano `completed` del documento correspondiente en MongoDB.
+
+De esta forma he comprobado que es posible modificar el
+estado de las tareas en ambos sentidos.
 
 **Eliminación de tareas (DELETE)**
 
@@ -1407,6 +1411,192 @@ exit
 **Comprobación de las tareas almacenadas en MongoDB**
 
 ![Comprobación de la base de datos](evidencias/fase1/F1_05_base_datos.jpg)
+
+### 1.12. Prueba de persistencia y arranque automático
+
+Para finalizar esta primera fase he realizado una prueba
+de reinicio de la instancia EC2, con el objetivo de comprobar
+que los servicios se inician automáticamente y que los datos
+almacenados en MongoDB se conservan.
+
+Antes del reinicio había dejado cuatro tareas almacenadas
+en la aplicación después de realizar las pruebas CRUD.
+
+Desde la terminal SSH he ejecutado el siguiente comando:
+
+```bash
+sudo reboot
+```
+
+Al reiniciar la instancia se ha cerrado la conexión SSH,
+por lo que he esperado a que el servidor volviera a estar
+disponible y me he conectado nuevamente utilizando la misma
+IP elástica y la clave privada de AWS Academy.
+
+#### 1.12.1. Comprobación del reinicio
+
+Para verificar que la instancia se había reiniciado he
+consultado la fecha y hora del sistema, el momento del último
+arranque y el tiempo que llevaba funcionando el servidor.
+
+```bash
+date
+uptime -s
+uptime -p
+```
+
+| Comando | Función |
+|---|---|
+| date | Mostrar la fecha y hora actual |
+| uptime -s | Mostrar la fecha y hora del último arranque |
+| uptime -p | Mostrar el tiempo transcurrido desde el arranque |
+
+#### 1.12.2. Comprobación del arranque automático de los servicios
+
+Sin iniciar manualmente ninguno de los servicios, he comprobado
+el estado de MongoDB, Node.js y Nginx.
+
+Para evitar ejecutar los mismos comandos individualmente
+para cada servicio he utilizado un bucle en Bash.
+
+```bash
+for servicio in mongod mern-todo nginx; do
+    echo "$servicio"
+    systemctl is-active "$servicio"
+    systemctl is-enabled "$servicio"
+done
+```
+
+Los resultados obtenidos han sido los siguientes:
+
+| Servicio | Estado | Arranque automático |
+|---|---|---|
+| mongod | active | enabled |
+| mern-todo | active | enabled |
+| nginx | active | enabled |
+
+Los tres servicios se han iniciado automáticamente después
+del reinicio de la instancia, sin necesidad de ejecutar
+ningún comando adicional para arrancarlos.
+
+#### 1.12.3. Comprobación del frontend y del backend
+
+Una vez comprobado el estado de los servicios he realizado
+una petición HTTP al servidor web.
+
+```bash
+curl -sI http://127.0.0.1/ | head -3
+```
+
+También he comprobado el funcionamiento de la API a través
+del proxy inverso de Nginx.
+
+```bash
+curl -s -o /dev/null -w "HTTP %{http_code}\n" http://127.0.0.1/api/todos
+```
+
+En ambos casos he obtenido una respuesta HTTP 200, comprobando
+que tanto el servidor web como el backend se encuentran
+operativos después del reinicio.
+
+#### 1.12.4. Comprobación de la persistencia de los datos
+
+Para comprobar que los datos se habían conservado he realizado
+una consulta directamente sobre la colección `todos` de la
+base de datos `mern_todo`.
+
+En esta ocasión he utilizado la opción `--eval` de mongosh
+para ejecutar la consulta directamente desde la terminal
+de Linux, sin necesidad de entrar en la consola interactiva
+de MongoDB.
+
+```bash
+mongosh mern_todo --quiet --eval 'db.todos.find({}, {_id:0,text:1,completed:1}).toArray()'
+```
+
+También he comprobado el número total de documentos
+almacenados.
+
+```bash
+mongosh mern_todo --quiet --eval 'db.todos.countDocuments()'
+```
+
+El resultado obtenido coincide con las cuatro tareas que
+había dejado almacenadas antes de reiniciar la instancia.
+
+| Tarea |
+|---|
+| AA1 - Configurar servidor EC2 |
+| AA1 - Instalar MongoDB y Node.js |
+| AA1 - Configurar Nginx |
+| AA1 - Comprobar persistencia tras reinicio |
+
+Finalmente he vuelto a acceder a la aplicación desde el
+navegador utilizando la IP elástica y he comprobado que
+las tareas continuaban disponibles.
+
+Los datos se conservan porque MongoDB almacena la información
+en el disco de la instancia. Al reiniciar el servidor se
+detienen los procesos que están en ejecución, pero se
+mantiene el contenido del volumen EBS.
+
+**Comprobación del reinicio, arranque automático y persistencia de los datos**
+
+![Persistencia y reinicio](evidencias/fase1/F1_06_persistencia_reinicio.jpg)
+
+### 1.13. Resultado final de la fase 1
+
+Una vez realizadas las pruebas he conseguido desplegar
+la aplicación MERN-Todo en una instancia EC2 con Ubuntu
+Server, instalando y configurando manualmente todos sus
+componentes.
+
+La configuración final del servidor es la siguiente:
+
+| Componente | Configuración |
+|---|---|
+| Sistema operativo | Ubuntu Server 24.04.5 LTS |
+| Instancia | t3.small |
+| Región | Norte de Virginia (us-east-1) |
+| Servidor web | Nginx 1.24.0 |
+| Node.js | 24.24.0 |
+| npm | 11.21.3 |
+| MongoDB | 8.0.40 |
+| React | 18.3.1 |
+| Vite | 5.4.21 |
+| Base de datos | mern_todo |
+| Colección | todos |
+| Servicio del backend | mern-todo.service |
+
+En cuanto a la configuración de red, he dejado únicamente
+accesibles desde el exterior los servicios necesarios.
+
+| Puerto | Servicio | Acceso |
+|---|---|---|
+| 22 | SSH | Restringido a mi IP pública |
+| 80 | Nginx | Público |
+| 5000 | Node.js | Local |
+| 27017 | MongoDB | Local |
+
+Durante esta fase los principales problemas que he encontrado
+han sido la ausencia de Vite durante la compilación y la
+configuración inicial del frontend para realizar las
+peticiones a localhost.
+
+La primera incidencia la he solucionado instalando las
+dependencias de desarrollo necesarias para compilar React.
+La segunda la he resuelto utilizando una ruta relativa para
+las peticiones a la API y configurando Nginx como proxy inverso.
+
+También he comprobado la importancia de configurar los
+servicios mediante systemd, ya que el servidor debe recuperar
+su funcionamiento automáticamente después de reiniciar la
+instancia o volver a iniciar el laboratorio.
+
+Mantendré esta instancia desplegada para poder comparar
+su funcionamiento con el despliegue mediante Docker Compose
+de la siguiente fase y aprovecharé posteriormente el mismo
+servidor Nginx para realizar la fase 3.
 
 ## Fase 2. Despliegue con Docker Compose
 
