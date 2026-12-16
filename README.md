@@ -1245,6 +1245,169 @@ inverso.
 
 ![Configuración de Nginx](evidencias/fase1/F1_04_configuracion_nginx.jpg)
 
+### 1.11. Pruebas de funcionamiento de la aplicación
+
+Una vez configurado Nginx y comprobada la comunicación con
+el backend, he accedido a la aplicación desde el navegador
+utilizando la IP elástica de la instancia EC2.
+
+Para comprobar el funcionamiento de la aplicación he realizado
+las cuatro operaciones CRUD, utilizando también las herramientas
+de desarrollador del navegador para consultar las peticiones
+HTTP realizadas al servidor.
+
+#### 1.11.1. Pruebas CRUD
+
+**Creación de tareas (CREATE)**
+
+He comenzado añadiendo varias tareas desde el formulario
+de la aplicación mediante el botón Add.
+
+Cada vez que se añade una tarea, el frontend realiza una
+petición POST a la ruta `/api/todos`. Nginx reenvía la
+petición al backend y este se encarga de guardar el nuevo
+documento en MongoDB mediante Mongoose.
+
+**Consulta de tareas (READ)**
+
+Después de introducir las tareas he recargado la página
+para comprobar que los datos almacenados se recuperaban
+correctamente.
+
+Al cargar la aplicación se realiza una petición GET a la
+ruta `/api/todos` para obtener las tareas existentes en
+la base de datos.
+
+**Modificación de tareas (UPDATE)**
+
+Para comprobar la modificación de los datos he pulsado
+sobre el texto de varias tareas para marcarlas como
+completadas.
+
+La aplicación muestra las tareas completadas con el texto
+tachado. Esta operación modifica el valor del campo
+`completed` del documento correspondiente en MongoDB.
+
+Para identificar la tarea que se debe modificar, la
+aplicación utiliza su identificador `_id`.
+
+**Eliminación de tareas (DELETE)**
+
+Por último, he eliminado una de las tareas mediante el
+botón Delete y he vuelto a recargar la página para
+comprobar que la tarea eliminada no volvía a aparecer.
+
+Las operaciones realizadas se corresponden con las
+siguientes peticiones HTTP:
+
+| Operación | Método HTTP | Ruta de la API |
+|---|---|---|
+| Crear una tarea | POST | /api/todos |
+| Consultar las tareas | GET | /api/todos |
+| Modificar el estado | PUT | /api/todos/:id |
+| Eliminar una tarea | DELETE | /api/todos/:id |
+
+Todas estas peticiones se realizan a través de Nginx,
+sin necesidad de acceder directamente al puerto 5000
+del backend desde el navegador.
+
+**Aplicación MERN-Todo funcionando desde el navegador**
+
+![Aplicación MERN-Todo](evidencias/fase1/F1_05_aplicacion_web.jpg)
+
+#### 1.11.2. Comprobación de los datos en MongoDB
+
+Además de realizar las pruebas desde el navegador, he
+querido comprobar directamente en MongoDB que las tareas
+se estaban almacenando correctamente y que las modificaciones
+realizadas desde la aplicación quedaban reflejadas en la
+base de datos.
+
+Desde la terminal del servidor he accedido al cliente de
+MongoDB.
+
+```bash
+mongosh
+```
+
+Una vez dentro he consultado las bases de datos existentes.
+
+```javascript
+show dbs
+```
+
+Entre ellas aparece la base de datos `mern_todo`, que es
+la que había indicado anteriormente en el fichero de
+variables de entorno del backend.
+
+No ha sido necesario crear manualmente la base de datos
+ni la colección, ya que se han generado al utilizar la
+aplicación.
+
+He seleccionado la base de datos y consultado sus colecciones.
+
+```javascript
+use mern_todo
+show collections
+```
+
+Para consultar todos los documentos almacenados en la
+colección `todos` he utilizado:
+
+```javascript
+db.todos.find()
+```
+
+Cada tarea se almacena como un documento que contiene,
+entre otros, los siguientes campos:
+
+| Campo | Descripción |
+|---|---|
+| _id | Identificador único del documento |
+| text | Texto de la tarea |
+| completed | Estado de la tarea |
+| createdAt | Fecha de creación |
+| updatedAt | Fecha de última modificación |
+| __v | Campo de versión utilizado por Mongoose |
+
+Para visualizar únicamente el texto de las tareas y su
+estado he realizado la siguiente consulta:
+
+```javascript
+db.todos.find({}, { _id: 0, text: 1, completed: 1 })
+```
+
+También he utilizado las siguientes consultas para comprobar
+el número de tareas almacenadas, diferenciando las que
+están completadas de las que continúan pendientes.
+
+```javascript
+db.todos.countDocuments()
+```
+
+```javascript
+db.todos.countDocuments({ completed: true })
+```
+
+```javascript
+db.todos.countDocuments({ completed: false })
+```
+
+De esta forma he podido comparar los datos que aparecen
+en el navegador con los documentos almacenados directamente
+en MongoDB, comprobando el funcionamiento conjunto del
+frontend, el backend y la base de datos.
+
+Para finalizar la sesión de MongoDB he utilizado:
+
+```javascript
+exit
+```
+
+**Comprobación de las tareas almacenadas en MongoDB**
+
+![Comprobación de la base de datos](evidencias/fase1/F1_05_base_datos.jpg)
+
 ## Fase 2. Despliegue con Docker Compose
 
 Pendiente de realizar.
