@@ -778,6 +778,473 @@ antes de configurar el frontend y el proxy inverso de Nginx.
 
 ![Backend como servicio](evidencias/fase1/F1_03_backend_servicio.jpg)
 
+### 1.9. Configuración y compilación del frontend
+
+Una vez comprobado el funcionamiento del backend he comenzado
+con la configuración del frontend de la aplicación.
+
+En primer lugar, he accedido a su directorio y revisado el
+contenido del fichero `package.json`.
+
+```bash
+cd /opt/mern-todo/10-MERN-Todo/frontend
+ls -la
+cat package.json
+```
+
+La aplicación utiliza React y Vite. Dentro del fichero
+`package.json` se encuentran definidos los siguientes scripts:
+
+```json
+"scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+}
+```
+
+En este caso utilizaré `npm run build` para generar los
+archivos que posteriormente publicaré mediante Nginx.
+
+De esta forma no necesito mantener en ejecución el servidor
+de desarrollo de Vite ni abrir el puerto 5173 en el grupo
+de seguridad de AWS.
+
+#### 1.9.1. Instalación de las dependencias
+
+Durante el proceso de compilación he encontrado el siguiente
+error:
+
+```text
+sh: 1: vite: not found
+```
+
+Al revisar el fichero `package.json` he comprobado que Vite
+se encuentra dentro de las dependencias de desarrollo
+`devDependencies`.
+
+Aunque el objetivo es desplegar la aplicación en producción,
+estas dependencias son necesarias para realizar la compilación
+del frontend.
+
+Para solucionar el problema he realizado nuevamente la
+instalación incluyendo expresamente las dependencias de
+desarrollo.
+
+```bash
+npm ci --include=dev
+```
+
+Posteriormente he comprobado las versiones instaladas y la
+disponibilidad de Vite.
+
+```bash
+npm list --depth=0
+npx --no-install vite --version
+```
+
+Las versiones instaladas han sido las siguientes:
+
+| Dependencia | Versión |
+|---|---|
+| React | 18.3.1 |
+| React DOM | 18.3.1 |
+| Vite | 5.4.21 |
+| @vitejs/plugin-react | 4.7.0 |
+
+Durante la instalación npm también ha informado de cuatro
+vulnerabilidades en el conjunto de dependencias. He evitado
+aplicar actualizaciones forzadas que pudieran modificar las
+versiones originales del proyecto, quedando pendiente revisar
+el alcance de estos avisos.
+
+#### 1.9.2. Modificación de la dirección de la API
+
+Al revisar el fichero `src/App.jsx` he comprobado que la
+dirección utilizada para realizar las peticiones al backend
+era la siguiente:
+
+```javascript
+const API_URL = 'http://localhost:5000/api/todos';
+```
+
+El problema de esta configuración es que, al acceder a la
+aplicación desde otro equipo, el navegador interpreta
+`localhost` como el propio ordenador del usuario.
+
+Por tanto, intentaría realizar las peticiones al puerto 5000
+del equipo desde el que se está accediendo a la aplicación.
+
+Para solucionarlo he utilizado una ruta relativa, de forma
+que las peticiones se realicen al mismo servidor desde el
+que se ha descargado el frontend.
+
+```javascript
+const API_URL = '/api/todos';
+```
+
+Para localizar y modificar esta configuración he utilizado
+los siguientes comandos:
+
+```bash
+grep -n "API_URL" src/App.jsx
+cp src/App.jsx src/App.jsx.original
+nano src/App.jsx
+```
+
+Durante las comprobaciones de la primera compilación he
+detectado que la dirección original seguía apareciendo en
+el fichero JavaScript generado.
+
+```bash
+grep -rlF 'http://localhost:5000' /var/www/mern-todo/assets/
+```
+
+El comando devolvió el siguiente fichero:
+
+```text
+/var/www/mern-todo/assets/index-SOBPOSed.js
+```
+
+He revisado nuevamente el código fuente, corregido la
+dirección de la API y comprobado los cambios respecto al
+código original del profesor.
+
+```bash
+head -10 src/App.jsx
+git diff src/App.jsx
+grep -rnF 'localhost:5000' src/
+```
+
+Con esta modificación será Nginx quien se encargue de
+reenviar las peticiones de la API al servidor Node.js.
+
+#### 1.9.3. Compilación del frontend
+
+Una vez corregidos los problemas anteriores he vuelto a
+compilar la aplicación.
+
+```bash
+npm run build
+```
+
+El resultado obtenido ha sido el siguiente:
+
+```text
+vite v5.4.21 building for production...
+
+30 modules transformed.
+
+dist/index.html                  0.32 kB
+dist/assets/index-BmyKfkRD.js  144.61 kB
+
+built in 1.19s
+```
+
+Vite ha generado un directorio denominado `dist` que contiene
+los archivos necesarios para publicar la aplicación.
+
+He comprobado su contenido mediante los siguientes comandos:
+
+```bash
+ls -la dist/
+ls -lh dist/assets/
+```
+
+Antes de volver a publicar los archivos he comprobado que
+la dirección anterior del backend ya no aparecía en la
+nueva compilación.
+
+```bash
+grep -rlF 'http://localhost:5000' dist/assets/
+```
+
+En esta ocasión el comando no ha devuelto ningún resultado.
+
+También he observado que Vite ha generado un fichero
+JavaScript con un nombre diferente al de la primera
+compilación.
+
+| Compilación | Archivo generado |
+|---|---|
+| Primera | index-SOBPOSed.js |
+| Definitiva | index-BmyKfkRD.js |
+
+Esto se debe a que Vite incluye en el nombre del archivo
+un identificador relacionado con su contenido, lo que
+permite evitar que el navegador siga utilizando una versión
+anterior almacenada en caché cuando se modifica la aplicación.
+
+#### 1.9.4. Publicación de los archivos del frontend
+
+Para publicar la aplicación he creado un directorio
+independiente dentro de `/var/www`.
+
+```bash
+sudo mkdir -p /var/www/mern-todo
+```
+
+He copiado el contenido generado por Vite en dicho directorio.
+
+```bash
+sudo cp -r dist/. /var/www/mern-todo/
+```
+
+De esta forma solamente se publican los archivos necesarios
+para ejecutar el frontend, manteniendo el código fuente y
+las dependencias fuera del directorio público del servidor web.
+
+Posteriormente he configurado el propietario y los permisos
+de los archivos y directorios.
+
+```bash
+sudo chown -R root:www-data /var/www/mern-todo
+sudo find /var/www/mern-todo -type d -exec chmod 755 {} \;
+sudo find /var/www/mern-todo -type f -exec chmod 644 {} \;
+```
+
+| Elemento | Propietario | Grupo | Permisos |
+|---|---|---|---|
+| Directorios | root | www-data | 755 |
+| Archivos | root | www-data | 644 |
+
+Con estos permisos Nginx puede acceder a los directorios
+y leer los archivos sin necesidad de disponer de permisos
+de escritura sobre ellos.
+
+He comprobado el contenido publicado y los permisos de
+lectura del usuario utilizado por Nginx.
+
+```bash
+ls -la /var/www/mern-todo/
+ls -lh /var/www/mern-todo/assets/
+
+sudo -u www-data test -r /var/www/mern-todo/index.html && echo "Nginx puede leer index.html"
+```
+
+Finalmente he comprobado que el fichero `index.html` hace
+referencia al JavaScript generado en la última compilación.
+
+```bash
+cat /var/www/mern-todo/index.html
+```
+
+También he comprobado la presencia de la nueva ruta de la API.
+
+```bash
+grep -roF '/api/todos' /var/www/mern-todo/assets/ | head
+```
+
+### 1.10. Configuración de Nginx como proxy inverso
+
+Una vez publicados los archivos del frontend y comprobado
+el funcionamiento del backend, he configurado Nginx para
+que sea el único punto de entrada a la aplicación desde
+Internet.
+
+La finalidad es que el usuario pueda acceder tanto a la
+interfaz de React como a las funcionalidades del backend
+utilizando la misma dirección IP y el mismo puerto.
+
+#### 1.10.1. Creación del sitio virtual
+
+En primer lugar, he comprobado los sitios disponibles y
+los sitios activos de Nginx.
+
+```bash
+ls -la /etc/nginx/sites-available/
+ls -la /etc/nginx/sites-enabled/
+```
+
+Inicialmente se encontraba habilitado el sitio predeterminado
+de Nginx, que mostraba su página de bienvenida.
+
+He creado un nuevo fichero de configuración para la
+aplicación MERN-Todo.
+
+```bash
+sudo nano /etc/nginx/sites-available/mern-todo
+```
+
+El contenido del fichero es el siguiente:
+
+```nginx
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+
+    server_name _;
+
+    root /var/www/mern-todo;
+    index index.html;
+
+    access_log /var/log/nginx/mern-todo-access.log;
+    error_log /var/log/nginx/mern-todo-error.log;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:5000;
+
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+He configurado MERN-Todo como sitio predeterminado mediante
+la directiva `default_server`, ya que accederé a la aplicación
+utilizando la IP elástica de la instancia.
+
+Esto también me permitirá añadir posteriormente otro sitio
+virtual en la fase 3, utilizando un nombre de dominio
+diferente dentro del mismo servidor.
+
+Las principales directivas utilizadas son las siguientes:
+
+| Directiva | Función |
+|---|---|
+| listen 80 | Escuchar las peticiones HTTP |
+| default_server | Establecer el sitio predeterminado |
+| root | Indicar el directorio de publicación |
+| index | Establecer el documento inicial |
+| access_log | Registrar las peticiones recibidas |
+| error_log | Registrar los errores del sitio |
+| try_files | Comprobar la existencia de archivos y directorios |
+| proxy_pass | Reenviar las peticiones al backend |
+| proxy_set_header | Enviar información de la petición original al backend |
+
+#### 1.10.2. Configuración del frontend
+
+Para servir los archivos de React he utilizado el siguiente
+bloque:
+
+```nginx
+location / {
+    try_files $uri $uri/ /index.html;
+}
+```
+
+Nginx comprueba si existe el archivo o directorio solicitado.
+En caso contrario devuelve el fichero `index.html`.
+
+Esta configuración permite que React pueda gestionar las
+rutas de la aplicación y evita errores 404 al recargar
+directamente una ruta gestionada por el frontend.
+
+#### 1.10.3. Configuración del proxy inverso
+
+Para las peticiones dirigidas a la API he utilizado la
+directiva `proxy_pass`.
+
+```nginx
+location /api/ {
+    proxy_pass http://127.0.0.1:5000;
+}
+```
+
+De esta forma, cuando el navegador realiza una petición
+a `/api/todos`, Nginx la reenvía internamente al servidor
+Node.js que está escuchando en el puerto 5000.
+
+He dejado la dirección de `proxy_pass` sin una barra final
+después del puerto para conservar la ruta completa
+`/api/todos` que espera el backend.
+
+El recorrido de las peticiones queda de la siguiente manera:
+
+| Petición recibida | Destino |
+|---|---|
+| / | /var/www/mern-todo/index.html |
+| /assets/ | Archivos estáticos generados por Vite |
+| /api/todos | http://127.0.0.1:5000/api/todos |
+
+Con esta configuración el navegador solamente necesita
+comunicarse con Nginx mediante el puerto 80. Tanto Node.js
+como MongoDB permanecen accesibles únicamente desde la
+propia instancia.
+
+#### 1.10.4. Activación del sitio virtual
+
+He deshabilitado el sitio predeterminado de Nginx eliminando
+su enlace simbólico.
+
+```bash
+sudo unlink /etc/nginx/sites-enabled/default
+```
+
+Posteriormente he creado un enlace simbólico hacia el nuevo
+fichero de configuración.
+
+```bash
+sudo ln -s /etc/nginx/sites-available/mern-todo /etc/nginx/sites-enabled/mern-todo
+```
+
+He comprobado que el nuevo sitio se encontraba habilitado.
+
+```bash
+ls -la /etc/nginx/sites-enabled/
+```
+
+Antes de aplicar los cambios he comprobado que la
+configuración de Nginx no contenía errores de sintaxis.
+
+```bash
+sudo nginx -t
+```
+
+Una vez validada la configuración, he recargado el servicio.
+
+```bash
+sudo systemctl reload nginx
+```
+
+He utilizado `reload` para aplicar la nueva configuración
+sin tener que detener completamente el servidor web.
+
+#### 1.10.5. Comprobación del funcionamiento
+
+Para comprobar el funcionamiento del frontend he realizado
+una petición HTTP al servidor web.
+
+```bash
+curl -I http://127.0.0.1/
+```
+
+Posteriormente he realizado una petición directamente
+al backend.
+
+```bash
+curl -i http://127.0.0.1:5000/api/todos
+```
+
+Por último, he realizado la misma petición utilizando
+Nginx como intermediario.
+
+```bash
+curl -i http://127.0.0.1/api/todos
+```
+
+Con estas pruebas he podido comprobar por separado el
+funcionamiento del servidor web, del backend y del proxy
+inverso.
+
+| Prueba | Resultado esperado |
+|---|---|
+| Acceso al frontend | HTTP 200 OK |
+| Acceso directo al backend | HTTP 200 OK |
+| Acceso al backend mediante Nginx | HTTP 200 OK |
+
+**Configuración de Nginx y comprobación del proxy inverso**
+
+![Configuración de Nginx](evidencias/fase1/F1_04_configuracion_nginx.jpg)
+
 ## Fase 2. Despliegue con Docker Compose
 
 Pendiente de realizar.
@@ -800,3 +1267,8 @@ Pendiente de completar una vez realizadas las cuatro fases.
 - [Repositorio Website Templates](https://github.com/santos-pardos/website-templates)
 - [Repositorio Odoo-Aws](https://github.com/santos-pardos/Odoo-Aws)
 - [Documentación de AWS](https://docs.aws.amazon.com/)
+- [Documentación de React](https://react.dev/)
+- [Compilación para producción con Vite](https://vite.dev/guide/build)
+- [Configuración de Nginx como proxy inverso](https://docs.nginx.com/nginx/admin-guide/web-server/reverse-proxy/)
+- [Documentación del módulo proxy de Nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html)
+- [Documentación de npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/)
